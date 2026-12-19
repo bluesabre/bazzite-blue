@@ -90,9 +90,12 @@ kset spectaclerc GuiConfig quitAfterSaveCopyExport true
 ## Alt-tab: show windows from all virtual desktops
 kset kwinrc TabBox DesktopMode 0
 
-## Clipboard: don't keep history
+## Clipboard: single item, nothing written to disk, and let apps (e.g. password
+## managers) clear it. Klipper otherwise restores the last item when the
+## clipboard is emptied, which would bring a cleared password straight back.
 kset klipperrc General KeepClipboardContents false
 kset klipperrc General MaxClipItems 1
+kset klipperrc General NoEmptyClipboard false
 
 ## KWin rules: give LibreOffice (Flatpak) windows the right app icon
 cat >/etc/xdg/kwinrulesrc <<'EOF'
@@ -128,17 +131,18 @@ add_lo_rule b9daee93-59da-4a50-b208-40e437cdd344 Base base
 STOCK_LAYOUT_MD5="c6e022134264efdfdf25f9a340b642a3"
 LAYOUT="$(mktemp)"
 cat >"${LAYOUT}" <<'EOF'
-// Bazzite Blue default desktop layout
+// Bazzite Blue default desktop layout: a slim top bar with the launcher,
+// system monitors, tray, clock and weather, plus a vertical dock on the left.
 
-var panel = new Panel;
-var panelScreen = panel.screen;
+function setup(panel) {
+    panel.floating = false;
+    panel.opacity = "translucent";
+}
 
-// Same sizing as the stock defaultPanel template
-panel.height = 2 * Math.ceil(gridUnit * 2.5 / 2);
-
-const maximumAspectRatio = 21 / 9;
-if (panel.formFactor === "horizontal") {
-    const geo = screenGeometry(panelScreen);
+// Restrict a horizontal panel to the width of a 21:9 monitor (stock behaviour)
+function limitWidth(panel) {
+    const maximumAspectRatio = 21 / 9;
+    const geo = screenGeometry(panel.screen);
     const maximumWidth = Math.ceil(geo.height * maximumAspectRatio);
 
     if (geo.width > maximumWidth) {
@@ -148,14 +152,61 @@ if (panel.formFactor === "horizontal") {
     }
 }
 
-panel.addWidget("org.kde.plasma.weather");
-panel.addWidget("org.kde.plasma.panelspacer");
+//// Top bar
 
-var kickoff = panel.addWidget("org.kde.plasma.kickoff");
+var top = new Panel;
+top.location = "top";
+top.height = 2 * Math.ceil(gridUnit * 1.75 / 2);
+setup(top);
+limitWidth(top);
+
+var kickoff = top.addWidget("org.kde.plasma.kickoff");
 kickoff.currentConfigGroup = ["General"];
 kickoff.writeConfig("icon", "distributor-logo-steamdeck");
 
-var tasks = panel.addWidget("org.kde.plasma.icontasks");
+top.addWidget("org.kde.plasma.marginsseparator");
+top.addWidget("org.kde.plasma.systemmonitor.cpu");
+top.addWidget("org.kde.plasma.marginsseparator");
+top.addWidget("org.kde.plasma.systemmonitor.memory");
+top.addWidget("org.kde.plasma.marginsseparator");
+top.addWidget("org.kde.plasma.systemmonitor.diskusage");
+top.addWidget("org.kde.plasma.panelspacer");
+top.addWidget("org.kde.plasma.marginsseparator");
+
+// Input Method Panel for languages that typically use an IME (from the stock template)
+var langIds = ["as", "bn", "bo", "brx", "doi", "gu", "hi", "ja", "kn", "ko",
+               "kok", "ks", "lep", "mai", "ml", "mni", "mr", "ne", "or", "pa",
+               "sa", "sat", "sd", "si", "ta", "te", "th", "ur", "vi",
+               "zh_CN", "zh_TW"];
+if (langIds.indexOf(languageId) != -1) {
+    top.addWidget("org.kde.plasma.kimpanel");
+}
+
+// Plasma 6's system tray keeps its item lists in its own [General] group
+var systray = top.addWidget("org.kde.plasma.systemtray");
+systray.currentConfigGroup = ["General"];
+systray.writeConfig("shownItems", ["1Password_status_icon_1"]);
+systray.writeConfig("hiddenItems", ["Yakuake", "org.kde.plasma.clipboard"]);
+
+var clock = top.addWidget("org.kde.plasma.digitalclock");
+clock.currentConfigGroup = ["Appearance"];
+clock.writeConfig("showDate", false);
+
+var weather = top.addWidget("org.kde.plasma.weather");
+weather.currentConfigGroup = ["Appearance"];
+weather.writeConfig("showTemperatureInCompactMode", true);
+weather.writeConfig("showTemperatureInBadge", true);
+
+top.addWidget("org.kde.plasma.marginsseparator");
+
+//// Left dock
+
+var dock = new Panel;
+dock.location = "left";
+dock.height = 2 * Math.ceil(gridUnit * 2.65 / 2);
+setup(dock);
+
+var tasks = dock.addWidget("org.kde.plasma.icontasks");
 tasks.currentConfigGroup = ["General"];
 tasks.writeConfig("launchers", [
     "preferred://browser",
@@ -165,26 +216,11 @@ tasks.writeConfig("launchers", [
     "applications:com.microsoft.VSCode.desktop"
 ]);
 tasks.writeConfig("showOnlyCurrentDesktop", false);
+tasks.writeConfig("iconSpacing", 0);
 
-panel.addWidget("org.kde.plasma.panelspacer");
-panel.addWidget("org.kde.plasma.marginsseparator");
+dock.addWidget("org.kde.plasma.panelspacer");
 
-// Input Method Panel for languages that typically use an IME (from the stock template)
-var langIds = ["as", "bn", "bo", "brx", "doi", "gu", "hi", "ja", "kn", "ko",
-               "kok", "ks", "lep", "mai", "ml", "mni", "mr", "ne", "or", "pa",
-               "sa", "sat", "sd", "si", "ta", "te", "th", "ur", "vi",
-               "zh_CN", "zh_TW"];
-if (langIds.indexOf(languageId) != -1) {
-    panel.addWidget("org.kde.plasma.kimpanel");
-}
-
-// Plasma 6's system tray keeps its item lists in its own [General] group
-var systray = panel.addWidget("org.kde.plasma.systemtray");
-systray.currentConfigGroup = ["General"];
-systray.writeConfig("hiddenItems", ["org.kde.plasma.clipboard"]);
-
-panel.addWidget("org.kde.plasma.digitalclock");
-panel.addWidget("org.kde.plasma.showdesktop");
+//// Desktop wallpaper
 
 var desktopsArray = desktopsForActivity(currentActivity());
 for (var j = 0; j < desktopsArray.length; j++) {
